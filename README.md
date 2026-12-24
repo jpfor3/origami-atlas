@@ -1,3 +1,5 @@
+<img src="icons/icon.svg" width="112" alt="Crease logo: a folded silver swan">
+
 # Crease
 
 An origami library in 3D for your phone: https://jpfor3.github.io/origami-atlas/

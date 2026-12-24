@@ -113,6 +113,24 @@ export const MADE = {
     .fold('Fold the doors', 'Fold the left and right edge to the middle.', [[.72, 0], [0, 0]], { both: true })
     .squash('Open the first roof', 'Open the right door a little, put a finger in and press its upper corner flat. The inner corner lands on the outer edge and a small roof appears. This is a squash fold.', [0, 0], [.36, -.36])
     .squash('Open the second roof', 'Do the same with the left door.', [0, 0], [-.36, -.36]).stand(-8),
+  // After the video "Origami Easy Dragon" (How To Make Origami): bird base, the same points become neck, tail, wings and feet.
+  // The video also sinks the point on the back and slims the neck; here that point stays as a ridge.
+  wyvern: () => {
+    const at = (p, l, a) => [p[0] + l * Math.cos(rad(a)), p[1] + l * Math.sin(rad(a))], mid = [0, -.3], tail = 8, neck = 130, tip = at(mid, .7, tail), way = tail + 191;
+    const slim = [tip, at(tip, 1, way), 0], q = at(at(tip, .6, way), .03, way - 90), foot = [at(q, 1, way), q, 0], head = at(mid, .49, neck), horn = at(head, .085, 212), wing = [[-Math.cos(rad(21)), -.17 - Math.sin(rad(21))], [Math.cos(rad(21)), -.17 + Math.sin(rad(21))], 0];
+    const edge = p => p.layers <= 4 && p.area < .2 && p.c[0] > 0, small = p => p.layers <= 4 && p.area > .003 && p.area < .12 && p.c[0] > 0 && p.c[1] < 0, flap = p => p.layers === 2 && p.area > .1;
+    return paper('diamond').base('bird')
+      .reverse('Fold out the tail', 'Take the right leg and push it up between the layers, until it points out to the side, almost level.', mid, (tail - 90) / 2, [0, -1])
+      .reverse('Fold up the neck', 'Push the left leg up between the layers as well, but steeper. This is the neck.', mid, (neck + 270) / 2, [0, -1])
+      .fold('Slim the tail', 'Fold the lower edge of the tail up to its upper edge, only the front half. The corner at the body comes along.', slim, { which: edge })
+      .fold('First hind foot', 'Fold that corner down again, a little further up. It sticks out below the body as a foot.', foot, { which: small })
+      .fold('Slim the other side', 'Fold the lower edge of the tail up on the back as well.', slim, { which: edge, dir: 'mountain' })
+      .fold('Second hind foot', 'Fold the corner on the back down again. The two front feet are already there, below the neck.', foot, { which: small, dir: 'mountain' })
+      .reverse('Fold the head', 'Push the end of the neck forward and down between its layers.', head, (neck + 212) / 2, at(head, .21, neck))
+      .reverse('Pull up the horn', 'Push the tip of the head back up between the layers. It points backwards and becomes the horn.', horn, (212 + 46) / 2, at(horn, .125, 212))
+      .fold('First wing', 'Fold the front wing down along a slanted line, until it stands out to the side. The slant makes it sweep back.', wing, { which: flap, deg: 68 })
+      .fold('Second wing', 'Fold the other wing out on the back in the same way. Spread the feet a little, and the dragon stands.', wing, { which: flap, dir: 'mountain', deg: 68 }).stand(0);
+  },
   bird: () => paper('diamond').base('bird')
     .reverse('Raise the neck', 'Take the right leg and push it up between the layers.', [0, -.30], -20, [0, -1])
     .reverse('Raise the tail', 'Do the same with the left leg.', [0, -.30], 200, [0, -1])
@@ -123,6 +141,7 @@ export const MADE = {
 export { T, R, below, above };
 // What the library shows. view: how the finished model is first seen [turned, seen from above]
 export const INFO = {
+  wyvern: { name: 'Winged dragon', jp: '飛竜', level: 'Expert', min: 30, sheet: '21 × 21 cm', about: 'Four feet, a horn and a pair of swept wings.', view: [-20, 16] },
   bird: { name: 'Flapping bird', jp: '羽ばたく鳥', level: 'Hard', min: 15, sheet: '15 × 15 cm', about: 'Pull the tail and the wings flap.', view: [54, 32] },
   frog: { name: 'Jumping frog', jp: '跳ねる蛙', level: 'Medium', min: 8, sheet: '15 × 7.5 cm', about: 'Press on its back, let go, and it jumps.', view: [-28, 26] },
   butterfly: { name: 'Butterfly', jp: '蝶', level: 'Medium', min: 6, sheet: '15 × 15 cm', about: 'Looks good on a gift or on a window.', view: [-18, 42], pattern: 'dots' },

@@ -4,9 +4,11 @@
 //   | { k: 'many', dir, back, lines: [{ a, b, m }] }  whole folds one after the other; m: the other way than dir
 //   | { k: 'collapse', dir }  square base or waterbomb base, depending on how the paper lies
 //      end: only the top square of a longer sheet
+//      open: true on a fold: it only opens an old fold, the flap goes back into its old layer
 //   | { k: 'petal' }  on a square base whose open corners point down | { k: 'fish' }  on a creased square, corner up
 //   | { k: 'reverse', a, b, part }  the point left of a -> b turns over between its layers or around them
 //   | { k: 'squash', a, b, dir, part }  the point left of a -> b is opened and laid flat over its own fold line
+//   | { k: 'tuck', a, b, dir, part }  the piece left of a -> b goes in between two layers, see tuck.js
 //   | { k: 'open' }  a flat pocket, point up, opened below and flattened the other way | { k: 'pull' }  the last move of the paper boat
 //   | { k: 'box', part: 'sides' | 'top' | 'bottom' }  the walls of a box, see open.js
 //   a -> b is the fold line in the flat shape before this step; the paper on its left moves.
@@ -15,7 +17,8 @@ import { Matrix4 } from 'three';
 import { Sheet, diamond, rect, V, rotAbout, TABLE } from './folds.js';
 import { petal, fish, scaled } from './bases.js';
 import { squash, flatten, pull, box as unbox } from './open.js';
-import { reverse } from './reverse.js';
+import { reverse, seams } from './reverse.js';
+import { tuck } from './tuck.js';
 export const SHAPES = { diamond: ['Square, corner up', diamond, '15 × 15 cm'], square: ['Square', rect(.72, .72), '15 × 15 cm'], a4: ['A4 sheet', rect(.62, .877), 'A4'],
   strip: ['Strip, 1 to 2', rect(.44, .88), '10 × 20 cm'], triangle: ['Triangle', [[-.84, -.727], [.84, -.727], [0, .728]], '15 cm sides'], hexagon: ['Hexagon', [0, 1, 2, 3, 4, 5].map(i => [.86 * Math.cos(i * Math.PI / 3), .86 * Math.sin(i * Math.PI / 3)]), '15 cm wide'] };
 // Four satin metals, then four pale matte papers. Saved models store the position in this list.
@@ -88,7 +91,7 @@ export function parts(s, a, b, dir) {
     if (!ref) return;                                                                      // the whole sheet, nothing to fold against
     const A = [...set].map(i => area(all[i].poly)), sum = A.reduce((x, y) => x + y, 0);
     const c = [0, 1].map(k => [...set].reduce((x, i, n) => x + A[n] * W[i].reduce((q, v) => q + (k ? v.y : v.x), 0) / W[i].length, 0) / sum);
-    found.set(key, { src: new Set([...set].map(i => all[i].src && !before.includes(all[i]) ? all[i].src : all[i])), polys: [...set].map(i => W[i]), area: sum, c, ref, layers: new Set([...set].map(i => all[i].layer)).size });
+    found.set(key, { src: new Set([...set].map(i => all[i].src && !before.includes(all[i]) ? all[i].src : all[i])), polys: [...set].map(i => W[i]), on: [...set].map(i => all[i].layer), area: sum, c, ref, layers: new Set([...set].map(i => all[i].layer)).size });
   };
   for (const h of [...new Set(left.map(i => all[i].layer))]) {
     const S = new Set(left.filter(i => (all[i].layer - h) * up >= 0)); consider(S);
@@ -98,6 +101,60 @@ export function parts(s, a, b, dir) {
   return [...found.values()].filter(Boolean).sort((x, y) => Math.abs(y.area - x.area) > 1e-3 ? y.area - x.area : Math.abs(x.c[0] - y.c[0]) > 1e-3 ? x.c[0] - y.c[0] : x.c[1] - y.c[1]);
 }
 
+// How badly does a hand at g hold this piece? 0: g is a corner of every layer there. Paper that runs on around g counts against
+// it, and so does an edge below a corner: then a flap lies on that edge, and only the flap is meant. null: the piece is not at g.
+export function grip({ polys, on }, g) {
+  const turn = new Map();
+  polys.forEach((P, k) => {
+    const n = P.length, v = P.findIndex(p => Math.hypot(p.x - g[0], p.y - g[1]) < 2e-3); let a = 0;
+    if (v >= 0) { const p = P[v], q = P[(v + 1) % n], r = P[(v + n - 1) % n]; a = Math.abs(Math.atan2((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x), (q.x - p.x) * (r.x - p.x) + (q.y - p.y) * (r.y - p.y))); }
+    else {
+      let c = 0, edge = false; P.forEach((p, i) => { const q = P[(i + 1) % n], l = Math.hypot(q.x - p.x, q.y - p.y) || 1, x = ((q.x - p.x) * (g[1] - p.y) - (q.y - p.y) * (g[0] - p.x)) / l, y = ((q.x - p.x) * (g[0] - p.x) + (q.y - p.y) * (g[1] - p.y)) / l; if (Math.abs(x) < 2e-3) { if (y > 0 && y < l) edge = true; } else c += Math.sign(x); });
+      a = edge ? Math.PI : Math.abs(c) === n ? 2 * Math.PI : 0;
+    }
+    if (a > .02) turn.set(on[k], (turn.get(on[k]) || 0) + a);
+  });
+  const A = [...turn.values()], full = A.filter(a => a > 2 * Math.PI - .02).length, half = A.filter(a => Math.abs(a - Math.PI) < .035).length;
+  return A.length ? full + (full + half < A.length ? half : 0) : null;
+}
+// The piece that is held best: [index, how badly], the largest of equals
+export function held(s, list, g) {
+  const total = s.cur.reduce((n, f) => n + area(f.poly), 0); let best = [-1, Infinity];
+  list.forEach((p, i) => { const k = grip(p, g); if (k === null) return; const bad = k + (p.area > total - 1e-3 ? 100 : 0); if (bad < best[1]) best = [i, bad]; });
+  return best;
+}
+// Do two pieces share one layer and one place? Then a fold did not work out.
+export function clash(s) { const W = s.cur.map(f => s.pts(f)); return s.cur.some((f, i) => s.cur.some((g, j) => j > i && f.layer === g.layer && overlap(W[i], W[j]))); }
+// Where g lands when the flap it belongs to is folded open again: [place, line]
+function homes(s, g) {
+  if (s.standing) return [];
+  const W = s.cur.map(f => s.pts(f)), at = new Set(s.cur.filter((f, i) => W[i].some(p => Math.hypot(p.x - g[0], p.y - g[1]) < 2e-3)).map(f => f.layer)), out = [];
+  for (const { i, j, p, q } of seams(s.cur)) {
+    if (!at.has(s.cur[i].layer) && !at.has(s.cur[j].layer)) continue;
+    const l = Math.hypot(q.x - p.x, q.y - p.y), d = [(q.x - p.x) / l, (q.y - p.y) / l], far = P => P.reduce((m, v) => { const k = off([p.x, p.y], d, [v.x, v.y]); return Math.abs(k) > Math.abs(m) ? k : m; }, 0);
+    if (far(W[i]) * far(W[j]) <= 0) continue;                                              // only creased here, not folded
+    const k = off([p.x, p.y], d, g), t = [g[0] - 2 * k * d[1], g[1] + 2 * k * d[0]]; if (Math.abs(k) < .02 || out.some(o => Math.hypot(o[0] - t[0], o[1] - t[1]) < 4e-3)) continue;
+    const L = line(g, t); if (['valley', 'mountain'].some(w => { const list = parts(s, L.a, L.b, w), [n, bad] = held(s, list, g); return n >= 0 && bad < 100 && list[n].polys.every(P => P.every(v => (L.b[0] - L.a[0]) * (v.y - L.a[1]) - (L.b[1] - L.a[1]) * (v.x - L.a[0]) > -2e-3)); })) out.push(t);
+  }
+  return out;
+}
+// Does this fold only open an old one? Then its layers go back between the ones they came from: the sum of old and new layer, else null.
+export function unfolds(s, op) {
+  if (s.standing || op.k !== 'fold' || op.both || op.back || (op.deg ?? 180) < 180) return null;
+  const part = parts(s, op.a, op.b, op.dir)[op.part || 0]; if (!part) return null;
+  const l = Math.hypot(op.b[0] - op.a[0], op.b[1] - op.a[1]), d = [(op.b[0] - op.a[0]) / l, (op.b[1] - op.a[1]) / l], W = s.cur.map(f => s.pts(f)), src = s.cur.map(f => part.src.has(f));
+  if (W.some((P, i) => src[i] && P.some(v => off(op.a, d, [v.x, v.y]) > 2e-3))) return null;      // the line cuts the flap
+  let sum = null;
+  for (const { i, j, p, q } of seams(s.cur)) if (src[i] !== src[j]) {
+    if ([p, q].some(v => Math.abs(off(op.a, d, [v.x, v.y])) > 2e-3)) return null;
+    const rest = W[src[i] ? j : i]; if (rest.some(v => off(op.a, d, [v.x, v.y]) > 2e-3)) return null;         // folds on instead of open
+    const k = s.cur[i].layer + s.cur[j].layer; if (sum !== null && k !== sum) return null; sum = k;
+  }
+  if (sum === null) return null;
+  const up = op.dir === 'valley' ? 1 : -1, mir = v => { const k = off(op.a, d, [v.x, v.y]); return { x: v.x - 2 * k * d[1], y: v.y + 2 * k * d[0] }; };
+  for (let i = 0; i < W.length; i++) if (src[i]) { const M = W[i].map(mir); for (let j = 0; j < W.length; j++) if (!src[j] && overlap(M, W[j]) && (sum - s.cur[i].layer - s.cur[j].layer) * up <= 0) return null; }
+  return sum;
+}
 const flip = (s, p) => { const b = box(s); return [b.x0 + b.x1 - p[0], p[1]]; };
 // The same fold on the other side, or null when there is none
 export function twin(s, op, part) {
@@ -113,7 +170,7 @@ export function lone(s, op, list) {
 
 function move(s, op, part, t, deg) {
   const pick = f => part.src.has(f);
-  if (!s.standing) return s.fold(op.a, op.b, op.dir, { pick, t, back: !!op.back });
+  if (!s.standing) return s.fold(op.a, op.b, op.dir, { pick, t, back: !!op.back, ...(op.open ? { sum: unfolds(s, op) ?? undefined } : {}) });
   const fs = s.split(op.a, op.b, pick, op.dir), w = fs.flatMap(f => s.pts(f)), up = op.dir === 'valley';
   // the hinge lies on the outer face of the layers that move, so front and back wings turn alike
   const zs = w.map(v => v.z), h = up ? Math.max(...zs) : Math.min(...zs), p = V(...op.a, h).applyMatrix4(part.ref), q = V(...op.b, h).applyMatrix4(part.ref);
@@ -166,6 +223,7 @@ function big(s, op) {
   if (op.k === 'box') { unbox(s, op.part); return whole(s, 'This fold would tear the paper.'); }
   if (s.standing) throw Error('The paper already stands up.');
   if (op.k === 'reverse') { reverse(s, op.a, op.b, op.part || 0); return whole(s, 'This fold would tear the paper.'); }
+  if (op.k === 'tuck') { tuck(s, op.a, op.b, op.part || 0); return whole(s, 'This fold would tear the paper.'); }
   if (op.k === 'squash') { squash(s, op.a, op.b, op.part || 0, op.dir); return whole(s, 'This fold would tear the paper.'); }
   if (op.k === 'open' || op.k === 'pull') { if (op.k === 'open') flatten(s); else pull(s); return whole(s, 'This fold would tear the paper.'); }
   const b = box(s), w = b.x1 - b.x0, h = b.y1 - b.y0, n = new Set(s.cur.map(f => f.layer)).size, x = (b.x0 + b.x1) / 2, no = op.k === 'petal' ? 'A petal fold needs the square base.' : 'This needs a square without folds, corner up.';
@@ -176,7 +234,7 @@ function big(s, op) {
   if (op.k === 'petal' && !s.petals) s.petals = box(s).y1 - b.y1;
   whole(s, no);
 }
-const BIG = ['reverse', 'petal', 'fish', 'squash', 'open', 'pull', 'box'];
+const BIG = ['tuck', 'reverse', 'petal', 'fish', 'squash', 'open', 'pull', 'box'];
 export function run(s, op) {
   if (BIG.includes(op.k)) return big(s, op);
   if (op.k === 'many' || op.k === 'collapse') { if (s.standing) throw Error('The paper already stands up.'); return op.k === 'many' ? many(s, op) : collapse(s, op); }
@@ -216,8 +274,8 @@ export function clean(raw) {
   const way = o => o.dir === 'mountain' ? 'mountain' : 'valley', some = l => { if (!Array.isArray(l) || !l.length || l.length > 14) throw Error('This is not a Crease model.'); return l; };
   const pt = p => [num(p?.[0], -9, 9), num(p?.[1], -9, 9)];
   const data = { v: 1, name: text(raw.name, 40) || 'My model', shape: raw.shape, bg: LOOKS[raw.bg] ? +raw.bg : 0, print: PRINTS.includes(raw.print) ? raw.print : 'plain', steps: raw.steps.map(s => {
-    const o = s.op || {}, op = o.k === 'turn' ? { k: 'turn' } : o.k === 'rotate' ? { k: 'rotate', deg: num(o.deg, -180, 180) } : ['petal', 'fish', 'open', 'pull'].includes(o.k) ? { k: o.k } : o.k === 'box' ? { k: 'box', part: ['top', 'bottom'].includes(o.part) ? o.part : 'sides' } : o.k === 'squash' ? { k: 'squash', a: pt(o.a), b: pt(o.b), dir: way(o), part: Math.round(num(o.part ?? 0, 0, 99)) } : o.k === 'reverse' ? { k: 'reverse', a: pt(o.a), b: pt(o.b), part: Math.round(num(o.part ?? 0, 0, 99)) } : o.k === 'collapse' ? { k: 'collapse', dir: way(o), ...(o.end === true ? { end: true } : {}) } : o.k === 'many' ? { k: 'many', dir: way(o), lines: some(o.lines).map(l => ({ a: pt(l?.a), b: pt(l?.b), ...(l.m === true ? { m: true } : {}) })) } : { k: 'fold', a: pt(o.a), b: pt(o.b), dir: way(o), part: Math.round(num(o.part ?? 0, 0, 99)), deg: num(o.deg ?? 180, 5, 180) };
-    if (o.back === true && op.lines || op.k === 'fold' && o.back === true) op.back = true; if (o.both === true && op.k === 'fold') op.both = true;
+    const o = s.op || {}, op = o.k === 'turn' ? { k: 'turn' } : o.k === 'rotate' ? { k: 'rotate', deg: num(o.deg, -180, 180) } : ['petal', 'fish', 'open', 'pull'].includes(o.k) ? { k: o.k } : o.k === 'box' ? { k: 'box', part: ['top', 'bottom'].includes(o.part) ? o.part : 'sides' } : o.k === 'squash' || o.k === 'tuck' ? { k: o.k, a: pt(o.a), b: pt(o.b), dir: way(o), part: Math.round(num(o.part ?? 0, 0, 99)) } : o.k === 'reverse' ? { k: 'reverse', a: pt(o.a), b: pt(o.b), part: Math.round(num(o.part ?? 0, 0, 99)) } : o.k === 'collapse' ? { k: 'collapse', dir: way(o), ...(o.end === true ? { end: true } : {}) } : o.k === 'many' ? { k: 'many', dir: way(o), lines: some(o.lines).map(l => ({ a: pt(l?.a), b: pt(l?.b), ...(l.m === true ? { m: true } : {}) })) } : { k: 'fold', a: pt(o.a), b: pt(o.b), dir: way(o), part: Math.round(num(o.part ?? 0, 0, 99)), deg: num(o.deg ?? 180, 5, 180) };
+    if (o.back === true && op.lines || op.k === 'fold' && o.back === true) op.back = true; if (o.both === true && op.k === 'fold') op.both = true; if (o.open === true && op.k === 'fold') op.open = true;
     return { title: text(s.title, 60) || 'Fold', text: text(s.text, 300), op };
   }) };
   if (Array.isArray(raw.stand)) data.stand = [num(raw.stand[0], -360, 360), num(raw.stand[1], -360, 360)];
@@ -236,7 +294,7 @@ const esc = v => v.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export function entry(id, data) {
   const n = data.steps.length;
   const shown = { ...data, steps: data.steps.map(s => ({ ...s, title: esc(s.title), text: esc(s.text) })) };
-  return { id, ...dressOf(data), name: esc(data.name), jp: '', level: n <= 5 ? 'Easy' : n <= 10 ? 'Medium' : 'Hard', sheet: SHAPES[data.shape][2], about: '', own: true, data, make: () => build(shown) };
+  return { id, ...dressOf(data), name: esc(data.name), jp: '', level: n <= 5 ? 'Easy' : n <= 10 ? 'Medium' : n <= 14 ? 'Hard' : 'Expert', sheet: SHAPES[data.shape][2], about: '', own: true, data, make: () => build(shown) };
 }
 
 const b64 = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -266,6 +324,7 @@ export function snaps(s, g) {
   add([(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]);
   const out = [], put = (t, p, d, kind) => { if (Math.hypot(t[0] - g[0], t[1] - g[1]) > .02 && !out.some(o => Math.hypot(o.t[0] - t[0], o.t[1] - t[1]) < 4e-3)) out.push({ t, ...line(g, t), kind }); };
   const mirror = (p, d) => { const k = off(p, d, g); return [g[0] - 2 * k * d[1], g[1] + 2 * k * d[0]]; };
+  for (const t of homes(s, g)) put(t, null, null, 'home');
   for (const p of pts) put(p, null, null, 'point');
   for (const L of lines.filter(L => Math.abs(off(L.p, L.d, g)) < 2e-3)) for (const K of lines) {
     const c = L.d[0] * K.d[1] - L.d[1] * K.d[0]; if (Math.abs(c) < 1e-3) continue;

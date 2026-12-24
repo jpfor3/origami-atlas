@@ -6,6 +6,7 @@ import { collapse } from './custom.js';
 import { reverse as turnIn } from './reverse.js';
 import { squash, squashes } from './open.js';
 import { EPS, T, mid, at3, petal, fish } from './bases.js';
+import { wyrm } from './wyrm.js';
 const rad = d => d * Math.PI / 180, FACE = { rx: -8, yaw: 26, pitch: 10 };
 
 // Folds the paper into a tent along x = 0 and bends it at every "vee" on the way.
@@ -179,4 +180,5 @@ export const CREATURES = [
   { ...base, id: 'elephant', name: 'Elephant', jp: '象', paper: '#8f949f', back: '#e6e4df', shine: .6, level: 'Easy', min: 6, make: elephant, about: 'Worked out for this app. The trunk stays up on its own.' },
   { ...base, id: 'whale', name: 'Whale', jp: '鯨', paper: '#6f86a6', back: '#e4e8ee', shine: .7, level: 'Easy', min: 5, make: whale, about: 'Four steps and a tail.' },
   { ...base, id: 'penguin', name: 'Penguin', jp: 'ペンギン', paper: '#4b4d58', back: '#f2f0eb', shine: .5, level: 'Easy', min: 4, make: penguin, about: 'Stands on its own.' },
+  { ...base, id: 'wyrm', name: 'Green dragon', jp: '緑竜', paper: '#4f7f62', back: '#7fa588', shine: .7, level: 'Expert', min: 30, sheet: '25 × 25 cm', make: wyrm, about: 'After a dragon by Ladislav Kaňka, made simpler for this app. Take thin, large paper.' },
 ];

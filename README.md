@@ -6,9 +6,9 @@ An origami library in 3D for your phone: https://jpfor3.github.io/origami-atlas/
 
 ![Four screens: library, model, folding step and fold guide](concepts/0-overview.png)
 
-- 24 models that you can turn to any side and fold step by step
+- 26 models that you can turn to any side and fold step by step
 - A guide that shows how each type of fold works
-- An editor for your own models, with colours, patterns, pictures and eyes
+- An editor for your own models: pull a corner and choose from the folds that fit (reverse, tuck, squash, petal), with colours, patterns, pictures and eyes
 - Three themes: Night, Mist and Play
 
 On the website, models you make are saved only in your browser.

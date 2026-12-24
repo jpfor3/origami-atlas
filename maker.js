@@ -1,7 +1,8 @@
 // The editor: pull a corner to where it should land, choose how it folds, name the model.
-import { SHAPES, LOOKS, PRINTS, dressOf, build, box, flat, parts, snaps, line, clean, toCode, fromCode, lone } from './custom.js';
+import { SHAPES, LOOKS, PRINTS, dressOf, build, box, flat, parts, held, grip, clash, unfolds, snaps, line, clean, toCode, fromCode, lone } from './custom.js';
 import { points } from './reverse.js';
 import { squashes } from './open.js';
+import { tucks } from './tuck.js';
 import { MODS, steps, icon } from './mods.js';
 import { readPicture } from './pictures.js';
 import { saveModel, dropModel, draft, newId } from './store.js';
@@ -23,7 +24,10 @@ function words(op, g, t, s) {
   if (op.k === 'turn') return { title: 'Turn the paper over', text: 'Flip it from left to right.' };
   if (op.k === 'rotate') return { title: 'Turn the paper', text: `Turn it ${Math.abs(op.deg)}° to the ${op.deg > 0 ? 'left' : 'right'}.` };
   if (op.k === 'reverse') return op.inside ? { title: 'Push the point inside', text: 'Open the point a little, push it in between its own layers along the crease, and close it again. This is a reverse fold.' } : { title: 'Wrap the point around', text: 'Open the point a little, turn it over around its own layers along the crease, and close it again. This is an outside reverse fold.' };
+  if (op.k === 'tuck') return { title: 'Tuck it in', text: `Fold the ${where(g, box(s), true)} in between the layers of the paper. Open them a little if they are in the way.` };
+  if (op.k === 'petal') return { title: 'Petal fold', text: 'Lift the lowest point of the top layer all the way up. Both sides follow to the middle. It helps to crease the lower edges to the middle first.' };
   if (op.k === 'squash') return { title: 'Squash fold', text: 'Lift the flap until it stands up, open it between its two layers and press it flat, so that its edge lands on the crease below.' };
+  if (op.open) return { title: 'Open the fold again', text: `Fold the ${where(g, box(s), true)} back ${op.dir === 'mountain' ? 'behind the paper ' : ''}to where it came from.` };
   const b = box(s), from = where(g, b, true), dx = t[0] - g[0], dy = t[1] - g[1], way = Math.abs(dy) > Math.abs(dx) ? (dy > 0 ? 'up' : 'down') : dx > 0 ? 'to the right' : 'to the left', behind = op.dir === 'mountain' ? ' behind' : '';
   const title = op.back ? 'Make a crease' : `Fold ${op.both ? 'both sides' : `the ${from}`}${behind} ${behind ? '' : way}`.trim();
   let text = `Fold the ${from}${behind ? ' behind the paper,' : ''} to the ${where(t, b)}.`;
@@ -111,7 +115,7 @@ export const makerScreens = {
     const dots = () => {
       over.setAttribute('viewBox', `0 0 ${stage.w} ${stage.h}`);
       if (!pull) { over.innerHTML = grips.map(p => { const [x, y] = P(p).split(' '); return `<circle cx="${x}" cy="${y}" r="${grips.length > 24 ? 2.5 : 7}"/>`; }).join(''); return; }
-      let out = pull.snaps.filter(o => o.kind === 'point' || (o.kind === 'edge' && o.near)).map(o => { const [x, y] = P(o.t).split(' '); return `<circle class="aim${o === pull.hit ? ' hit' : ''}" cx="${x}" cy="${y}" r="${o === pull.hit ? 13 : 5}"/>`; }).join('');
+      let out = pull.snaps.filter(o => o.kind === 'point' || o.kind === 'home' || (o.kind === 'edge' && o.near)).map(o => { const [x, y] = P(o.t).split(' '); return `<circle class="aim${o.kind === 'home' ? ' home' : ''}${o === pull.hit ? ' hit' : ''}" cx="${x}" cy="${y}" r="${o === pull.hit ? 13 : o.kind === 'home' ? 9 : 5}"/>`; }).join('');
       if (pull.line) {
         const { a, b } = pull.line, d = [b[0] - a[0], b[1] - a[1]], k = 4 / Math.hypot(...d);
         const mir = p => { const l = Math.hypot(...d), x = d[0] / l, y = d[1] / l, n = (p.x - a[0]) * y - (p.y - a[1]) * x; return { x: p.x - 2 * n * y, y: p.y + 2 * n * x }; };
@@ -128,34 +132,49 @@ export const makerScreens = {
       for (const f of flat(s)) f.pts.forEach((a, i) => { const b = f.pts[(i + 1) % f.pts.length], x = b.x - a.x, y = b.y - a.y, k = ((p[0] - a.x) * x + (p[1] - a.y) * y) / (x * x + y * y || 1); if (k < 0 || k > 1) return; const q = [a.x + x * k, a.y + y * k], d = dist(q, at); if (d < bd) { bd = d; best = q; } });
       return best;
     };
+    // The piece that is held moves: towards you or behind, whichever fits the hand better. Nothing held: null.
+    const grab = (l, g) => { let got = null, least = 50; for (const d of ['valley', 'mountain']) { const [i, bad] = held(s, parts(s, l.a, l.b, d), g); if (bad < least) { least = bad; got = [d, i]; } } return got; };
     art.style.touchAction = 'none';
     art.onpointerdown = e => {
       if (preview) return;                                        // in the preview a drag turns the paper instead
       e.preventDefault(); e.stopPropagation(); const at = near(e); let g = grips.slice().sort((x, y) => dist(x, at) - dist(y, at))[0];
       if (dist(g, at) > 34) { const p = stage.toPaper(...at), inside = flat(s).some(f => { let c = 0; f.pts.forEach((a, i) => { const b = f.pts[(i + 1) % f.pts.length], k = (b.x - a.x) * (p[1] - a.y) - (b.y - a.y) * (p[0] - a.x); c += Math.sign(k); }); return Math.abs(c) === f.pts.length; }); if (!inside) return; g = p; }
-      pull = { g, at, snaps: snaps(s, g) }; try { art.setPointerCapture(e.pointerId); } catch {} dots();
+      pull = { g, at, snaps: snaps(s, g) }; petal = petalAt(g); if (petal) pull.snaps.unshift({ t: petal, ...line(g, petal), kind: 'home' }); try { art.setPointerCapture(e.pointerId); } catch {} dots();
     };
     art.onpointermove = e => {
       if (!pull) return; const at = near(e); pull.at = at;
-      let best = null, bd = 18; for (const o of pull.snaps) { const d = dist(o.t, at) + (o.kind === 'point' ? 0 : o.kind === 'edge' ? 2 : 7); o.near = d < 80; if (d < bd) { bd = d; best = o; } }
+      let best = null, bd = 18; for (const o of pull.snaps) { const d = dist(o.t, at) + (o.kind === 'home' ? -4 : o.kind === 'point' ? 0 : o.kind === 'edge' ? 2 : 7); o.near = d < 80; if (d < bd) { bd = d; best = o; } }
       pull.hit = best; const to = best ? best.t : onEdge(at) || stage.toPaper(...at);
       if (Math.hypot(to[0] - pull.g[0], to[1] - pull.g[1]) < .05) pull.line = pull.part = null;
-      else { pull.to = to; pull.line = best ? { a: best.a, b: best.b } : line(pull.g, to); const key = pull.line.a.join() + pull.line.b.join(); if (key !== pull.key) { pull.key = key; pull.part = parts(s, pull.line.a, pull.line.b, 'valley')[0]; } }
+      else { pull.to = to; pull.line = best ? { a: best.a, b: best.b } : line(pull.g, to); const key = pull.line.a.join() + pull.line.b.join(); if (key !== pull.key) { pull.key = key; const f = grab(pull.line, pull.g); pull.part = f && parts(s, pull.line.a, pull.line.b, f[0])[f[1]]; } }
       if (pull.line) pull.at = stage.toScreen(...to); dots();
     };
     art.onpointerup = art.onpointercancel = e => {
       if (!pull) return; const p = pull; pull = null;
       if (e.type === 'pointercancel' || !p.line) return dots();
-      op = { k: 'fold', ...p.line, dir: 'valley', part: 0, deg: s.standing ? 90 : 180 }; tag = { g: p.g, to: p.to };
-      turns = points(s, op.a, op.b); way = 'valley'; flats = squashes(s, op.a, op.b, way); if (!flats.length) { way = 'mountain'; flats = squashes(s, op.a, op.b, way); } choices(); if (!list.length) { op.dir = 'mountain'; choices(); }
-      if (!list.length && flats.length) toReverse('squash'); else if (!list.length && turns.length) toReverse('reverse');
-      if (!list.length) { op = null; idle('That fold would tear the paper. Try another place.'); return dots(); }
-      detail();
+      const f = grab(p.line, p.g), { a, b } = p.line; tag = { g: p.g, to: p.to, line: p.line }; more = extras(a, b, p); op = f && { k: 'fold', a, b, dir: f[0], part: f[1], deg: s.standing ? 90 : 180 };
+      const other = Object.keys(more)[0]; if (more.petal && Math.hypot(p.to[0] - petal[0], p.to[1] - petal[1]) < .02) to('petal'); else if (!f && other) to(other);
+      if (!op) { idle('That fold would tear the paper. Try another place.'); return dots(); }
+      ways = ['valley', 'mountain'].filter(d => parts(s, a, b, d).length); choices(); detail();
     };
-    let turns = [], flats = [], way = 'valley';                      // points that can be reversed, and squashed
-    // The point that was pulled comes first, not the largest one
-    const toReverse = k => { const all = k === 'squash' ? flats : turns, [x, y] = tag.g, d = o => Math.min(...o.polys.flat().map(p => Math.hypot(p.x - x, p.y - y))), i = all.map(d).reduce((m, v, i, a) => v < a[m] - 1e-3 ? i : m, 0); op = { k, a: op.a, b: op.b, part: i, ...(k === 'squash' ? { dir: way } : {}) }; list = all; };
-    const choices = () => { if (op.k !== 'fold') { list = op.k === 'squash' ? flats : turns; return; } list = parts(s, op.a, op.b, op.dir); if (op.part >= list.length) op.part = 0; };
+    // Every other fold that works for this pull, by kind: [{ op, polys, inside }]. Each one is folded once to be sure.
+    let more = {}, ways = [], petal = null;
+    const NAMES = { inside: ['rev', 'Inside', 'The point goes in between its own layers.'], around: ['rev2', 'Around', 'The point turns around its own layers.'], tuck: ['tuck', 'Tuck in', 'The paper goes in between two layers.'], squash: ['flat2', 'Squash', 'The flap opens and is pressed flat.'], petal: ['petal', 'Petal', 'The point goes all the way up and both sides follow to the middle.'] };
+    const works = (o, strict) => { const n = attempt(o); return !!n && !(strict && clash(n)); };
+    const extras = (a, b, { g, to: t }) => {
+      if (s.standing) return {}; const turned = points(s, a, b).map((o, part) => ({ op: { k: 'reverse', a, b, part }, polys: o.polys, inside: o.inside })).filter(o => works(o.op));
+      const all = { inside: turned.filter(o => o.inside), around: turned.filter(o => !o.inside),
+        tuck: tucks(s, a, b).map((o, part) => ({ op: { k: 'tuck', a, b, dir: o.dir, part }, polys: o.polys, bad: grip(o, g) })).filter(o => o.bad !== null && o.bad < 1 && works(o.op, true)),
+        squash: ['valley', 'mountain'].flatMap(dir => squashes(s, a, b, dir).map((o, part) => ({ op: { k: 'squash', a, b, dir, part }, polys: o.polys }))).filter(o => works(o.op)),
+        petal: petal && Math.abs(t[0] - petal[0]) < .12 && t[1] > g[1] + .3 ? [{ op: { k: 'petal' }, polys: [] }] : [] };
+      return Object.fromEntries(Object.entries(all).filter(([, l]) => l.length));
+    };
+    // The open tip of a square base can go all the way up: where it lands, or null
+    const petalAt = g => { const b = box(s), x = (b.x0 + b.x1) / 2; if (s.standing || Math.hypot(g[0] - x, g[1] - b.y0) > .01 || !works({ k: 'petal' }, true)) return null; return [x, b.y0 + (b.y1 - b.y0 - (s.petals || 0)) * Math.SQRT2]; };
+    const kindOf = () => op.k === 'fold' ? 'fold' : Object.keys(more).find(k => more[k].some(o => o.op === op));
+    // Of several points, the one that was pulled comes first
+    const to = k => { const [x, y] = tag.g, d = more[k].map(o => Math.min(9, ...o.polys.flat().map(p => Math.hypot(p.x - x, p.y - y)))); op = more[k][d.reduce((m, v, i) => v < d[m] - 1e-3 ? i : m, 0)].op; list = more[k]; };
+    const choices = () => { if (op.k !== 'fold') { list = more[kindOf()]; return; } list = parts(s, op.a, op.b, op.dir); if (op.part >= list.length) op.part = 0; };
     const attempt = o => { try { return build({ ...data, open: true, steps: [...data.steps, { title: '', text: '', op: o }] }); } catch { return null; } };
     // A crease starts from the folded paper, so that the tap opens it at once
     const play = (from = 0) => { preview = attempt(op); if (!preview) return false; stage.locked = false; stage.yaw = stage.pitch = 0; t = from; this.animate(from, 1, from ? 800 : op.both || op.back ? 1500 : 1000, x => { t = x; this.paint(); }); return true; };
@@ -204,22 +223,27 @@ export const makerScreens = {
       show();
     };
     const detail = () => {
-      title(); const n = list.length, sq = op.k === 'squash', rev = sq || op.k === 'reverse', side = rev && !sq ? turns[op.part].inside : turns[0]?.inside, can = both => { const o = { ...op, both }; return !!attempt(o); };
+      title(); const n = list.length, kind = kindOf(), rev = kind !== 'fold', at = rev ? list.findIndex(o => o.op === op) : op.part, can = both => { const o = { ...op, both }; return !!attempt(o); };
+      const back = d => { const l = parts(s, tag.line.a, tag.line.b, d), [i] = held(s, l, tag.g); return i >= 0 && unfolds(s, { k: 'fold', ...tag.line, dir: d, part: i }) !== null; };
       const pair = !rev && (op.both || (can(true) && !(op.back && lone(s, op, list)))), stand = rev || op.deg < 180 || s.standing || !!attempt({ ...op, both: false, deg: 90 });
-      panel.replaceChildren(el(`<div class="tools"><div class="tabs dir"><button aria-pressed="${!rev && op.dir === 'valley'}">Towards you</button><button aria-pressed="${!rev && op.dir === 'mountain'}">Behind</button>${flats.length ? `<button class="flat2" aria-pressed="${sq}">Squash</button>` : ''}${turns.length ? `<button class="rev" aria-pressed="${rev && !sq}">${side ? 'Inside' : 'Around'}</button>` : ''}</div>
-        <div class="row3">${n > 1 ? `<button class="link part">Part ${op.part + 1} of ${n}</button>` : ''}${rev ? '' : `<button class="link both" aria-pressed="${!!op.both}"${pair ? '' : ' disabled'}>Both sides</button>`}${s.standing || rev ? '' : `<button class="link crease1" aria-pressed="${!!op.back}">Only crease</button>`}</div>
-        ${rev ? this.helper(sq ? 'The flap opens and is pressed flat.' : side ? 'The point goes in between its own layers.' : 'The point turns around its own layers.') : `<label class="slide${stand && !op.back ? '' : ' off'}">Stands<input type="range"${stand && !op.back ? '' : ' disabled'} min="20" max="${s.standing ? 170 : 180}" step="5" value="${op.deg}" aria-label="How far to fold, in degrees"><span class="deg"></span></label>`}
+      const tabs = [...ways.map(d => [d === 'valley' ? 'd1' : 'd2', back(d) ? (d === 'valley' ? 'Unfold' : 'Unfold behind') : d === 'valley' ? 'Towards you' : 'Behind', !rev && op.dir === d, d]), ...Object.keys(more).map(k => [NAMES[k][0], NAMES[k][1], kind === k, k])];
+      panel.replaceChildren(el(`<div class="tools"><div class="tabs dir${tabs.length > 3 ? ' many' : ''}">${tabs.map(([c, name, on]) => `<button class="${c}" aria-pressed="${on}">${name}</button>`).join('')}</div>
+        <div class="row3">${n > 1 ? `<button class="link part">${kind === 'tuck' ? 'Place' : 'Part'} ${at + 1} of ${n}</button>` : ''}${rev ? '' : `<button class="link both" aria-pressed="${!!op.both}"${pair ? '' : ' disabled'}>Both sides</button>`}${s.standing || rev ? '' : `<button class="link crease1" aria-pressed="${!!op.back}">Only crease</button>`}</div>
+        ${rev ? this.helper(NAMES[kind][2]) : `<label class="slide${stand && !op.back ? '' : ' off'}">Stands<input type="range"${stand && !op.back ? '' : ' disabled'} min="20" max="${s.standing ? 170 : 180}" step="5" value="${op.deg}" aria-label="How far to fold, in degrees"><span class="deg"></span></label>`}
         <div class="nav"><button class="icon prev" aria-label="Cancel this fold">${CLOSE}</button><button class="go">Keep this fold</button></div></div>`));
       const q = x => panel.querySelector(x), again = from => { if (!play(from)) { op.both = false; play(); } detail(); };
-      const [d1, d2] = panel.querySelectorAll('.dir button'), turn = d => () => { const was = { ...op }; if (op.k !== 'fold') op = { k: 'fold', a: op.a, b: op.b, deg: s.standing ? 90 : 180 }; op.dir = d; op.part = 0; choices(); if (!list.length) { op = was; choices(); q('.dir').classList.add('no'); setTimeout(() => panel.querySelector('.dir')?.classList.remove('no'), 400); return; } again(); };
-      d1.onclick = turn('valley'); d2.onclick = turn('mountain'); for (const [c, k] of [['.rev', 'reverse'], ['.flat2', 'squash']]) if (q(c)) q(c).onclick = () => { if (op.k !== k) { toReverse(k); again(); } };
-      if (q('.part')) q('.part').onclick = () => { op.part = (op.part + 1) % n; again(); };
+      for (const [c, , , k] of tabs) q('.' + c).onclick = () => {
+        if (more[k]) { if (kind !== k) { to(k); again(); } return; }
+        if (op.k !== 'fold') op = { k: 'fold', ...tag.line, deg: s.standing ? 90 : 180 };
+        op.dir = k; op.part = 0; choices(); op.part = Math.max(0, held(s, list, tag.g)[0]); again();
+      };
+      if (q('.part')) q('.part').onclick = () => { if (rev) op = list[(at + 1) % n].op; else op.part = (at + 1) % n; again(); };
       if (!rev) q('.both').onclick = () => { op.both = !op.both; again(); };
       if (q('.crease1')) q('.crease1').onclick = () => { op.back = !op.back; if (op.back) { op.deg = 180; if (lone(s, op, list)) op.both = false; } again(op.back && !op.both ? .5 : 0); };
       const r = q('input'); if (r) { const lab = () => { fill(r); q('.deg').textContent = +r.value === 180 ? 'Flat' : r.value + '°'; }; lab(); r.oninput = () => { cancelAnimationFrame(this.raf); op.deg = +r.value; lab(); const p = attempt(op) || (op.both && attempt({ ...op, both: false })); if (p) { preview = p; t = 1; this.paint(); } };
         // A middle fold that stands moves both halves; laid flat again, it can only move one
         r.onchange = () => { const could = !!panel.querySelector('.both:enabled'), now = can(true); if (now && !could) op.both = true; if (!now) op.both = false; detail(); preview = attempt(op); t = 1; this.paint(); }; }
-      q('.prev').onclick = cancel; q('.nav .go').onclick = () => { if (rev) return keep([{ ...words({ ...op, inside: side }), op }]); if (op.back || !op.both) { if (!op.back) delete op.back; if (!op.both) delete op.both; } add(op, tag.g, tag.to); };
+      q('.prev').onclick = cancel; q('.nav .go').onclick = () => { if (rev) return keep([{ ...words({ ...op, inside: kind === 'inside' }, tag.g, tag.to, s), op }]); if (op.back || !op.both) { if (!op.back) delete op.back; if (!op.both) delete op.both; } const plain = { ...op }; delete plain.open; if (unfolds(s, plain) !== null) op.open = true; add(op, tag.g, tag.to); };
       if (!preview && !play()) cancel();
     };
     const cancel = () => { cancelAnimationFrame(this.raf); op = null; preview = null; stage.locked = true; stage.halt(); stage.yaw = stage.pitch = 0; stage.zoom = 1; idle(); this.paint(); };

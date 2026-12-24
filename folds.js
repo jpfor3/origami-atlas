@@ -58,11 +58,11 @@ export class Sheet {
     for (const f of faces) { f.ops.push({ p, d, angle, t0, t1, back }); f.M = R.clone().multiply(f.M); }
   }
   // Flat fold. kind: valley (towards you) or mountain (away). back: fold, then open again.
-  fold(a, b, kind, { pick, t = [0, 1], back = false } = {}) {
+  fold(a, b, kind, { pick, t = [0, 1], back = false, sum } = {}) {
     const mv = this.split(a, b, pick, kind), set = new Set(mv);
     const rest = this.cur.filter(f => !set.has(f)).map(f => f.layer);
     const ml = mv.map(f => f.layer), lo = Math.min(...ml), hi = Math.max(...ml);
-    const k2 = kind === 'valley' ? Math.max(...rest, lo - 1) + 1 + hi : Math.min(...rest, hi + 1) - 1 + lo;
+    const k2 = sum ?? (kind === 'valley' ? Math.max(...rest, lo - 1) + 1 + hi : Math.min(...rest, hi + 1) - 1 + lo);
     const d = V(b[0] - a[0], b[1] - a[1]).normalize();
     const z = k2 / 2 * EPS;
     this.rotate(mv, V(a[0], a[1], z), d, kind === 'valley' ? Math.PI : -Math.PI, t[0], t[1], back);

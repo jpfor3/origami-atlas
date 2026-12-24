@@ -20,8 +20,8 @@ if (part === 'flow') {
   for (let i = 0; i < 3; i++) { await g.click('.nav .go'); const o = await g.evaluate(() => [document.querySelector('.art').clientHeight, document.documentElement.scrollWidth, document.querySelector('.panel').getBoundingClientRect().bottom]); ok('layout step ' + (i + 2), o[0] > 180 && o[1] <= 360 && o[2] <= 641); }
   await g.click('.nav .prev'); await g.click('.kind'); await shots('guide')(g); await g.click('.bar .icon'); ok('back from guide', (await g.textContent('.panel h2')).includes('Step 3'));
   await g.click('.nav .go'); await g.click('.nav .go'); await g.waitForTimeout(3600); await shots('done')(g); ok('finish', (await g.textContent('.done h2')).includes('cat'));
-  await g.click('.done .go'); await g.fill('input[type=search]', ''); ok('stamp', await g.locator('.sheet .stamp').count() === 1);
-  await g.reload(); await g.waitForSelector('.sheet'); ok('stamp after reload', await g.locator('.sheet .stamp').count() === 1);
+  await g.click('.done .go'); await g.fill('input[type=search]', ''); ok('no marks', await g.locator('.sheet i').count() === 0);
+  await g.reload(); await g.waitForSelector('.sheet'); ok('no count of folded models', !/folded \d/.test(await g.textContent('.lib')));
 }
 if (part === 'views') {
   const g = await page(390, 844, 1, '?screen=1', 4500), gapOk = await g.evaluate(() => document.querySelector('.hint').getBoundingClientRect().bottom <= document.querySelector('.sides button').getBoundingClientRect().top); ok('hint clear of buttons', gapOk);

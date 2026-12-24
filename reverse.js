@@ -48,18 +48,21 @@ export function points(s, a, b) {
       }).sort((p, q) => p.even - q.even)[0];
       if (!halves) continue; const { g, A, B } = halves;
       const c = D[0] * u[1] - D[1] * u[0] > 0 === way > 0 ? D : [-D[0], -D[1]];     // the crease, on the side of the halves
-      const lean = c[0] * u[0] + c[1] * u[1], inside = lean > 0; if (Math.abs(lean) < .02) continue;     // straight across: it could go either way
+      const lean = c[0] * u[0] + c[1] * u[1], straight = Math.abs(lean) < 1e-4; if (Math.abs(lean) < .02 && !straight) continue;
       const rest = all.map((_, i) => i).filter(i => !tip.has(i)), hit = (i, T) => [...T].some(j => overlap(W[i], W[j]));
       const lo = Math.min(...[...tip].map(i => all[i].layer)), hi = Math.max(...[...tip].map(i => all[i].layer));
       if (rest.some(i => left[i] && all[i].layer > lo && all[i].layer < hi && hit(i, tip))) continue;                    // something else is in between
+      for (const inside of straight ? [true, false] : [lean > 0]) {                      // straight across it can go either way
       if (!inside && rest.some(i => (all[i].layer > g ? all[i].layer > hi && hit(i, A) : all[i].layer < lo && hit(i, B)))) continue;   // the point is covered
       const size = [...tip].reduce((n, i) => n + Math.abs(W[i].reduce((k, p, m) => { const q = W[i][(m + 1) % W[i].length]; return k + p.x * q.y - q.x * p.y; }, 0)) / 2, 0);
-      out.push({ key, src: new Set([...tip].map(i => before.includes(all[i]) ? all[i] : all[i].src)), P, u, way, c, inside, g, size, polys: [...tip].map(i => W[i]), upper: new Set([...A].map(i => all[i].layer)), lower: new Set([...B].map(i => all[i].layer)) });
+      out.push({ key: key + (straight ? inside : ''), straight, src: new Set([...tip].map(i => before.includes(all[i]) ? all[i] : all[i].src)), P, u, way, c, inside, g, size, polys: [...tip].map(i => W[i]), upper: new Set([...A].map(i => all[i].layer)), lower: new Set([...B].map(i => all[i].layer)) });
+      }
     }
   }
   // The same point may have more than one spine. The one that parts it into even halves is the natural one.
   const even = o => Math.abs(o.upper.size - o.lower.size), best = new Map(); for (const o of out) if (!best.has(o.key) || even(o) < even(best.get(o.key))) best.set(o.key, o);
-  return [...best.values()].sort((x, y) => Math.abs(y.size - x.size) > 1e-3 ? y.size - x.size : x.P.x - y.P.x);
+  // Saved models count in this order, so the straight ones, which came later, go last.
+  return [...best.values()].sort((x, y) => !!x.straight - !!y.straight || (Math.abs(y.size - x.size) > 1e-3 ? y.size - x.size : x.P.x - y.P.x));
 }
 // A crease that now bends the other way, in the crease pattern
 function turnCreases(s, list) {
@@ -73,7 +76,7 @@ function turnCreases(s, list) {
 }
 export function reverse(s, a, b, part = 0) {
   const o = points(s, a, b)[part]; if (!o) throw Error('There is no point to reverse here.');
-  const { P, u, way, c, inside, g } = o, low = f => f.layer < g, src = o.src;
+  const { P, u, way, c, inside, g, straight } = o, low = f => f.layer < g, src = o.src;
   const tipSet = new Set([...s.split(a, b, f => src.has(f) && !low(f), inside ? 'mountain' : 'valley'), ...s.split(a, b, f => src.has(f) && low(f), inside ? 'valley' : 'mountain')]);
   const E = seams(s.cur), x = p => (p.x - P.x) * u[1] - (p.y - P.y) * u[0], on = e => Math.abs(x(e.p)) < 1e-3 && Math.abs(x(e.q)) < 1e-3, tip = s.cur.map(f => tipSet.has(f)), body = graph(E, e => !on(e));
   turnCreases(s, E.filter(e => on(e) && tip[e.i] && tip[e.j]).map(e => e.paper));
@@ -82,15 +85,17 @@ export function reverse(s, a, b, part = 0) {
   const rank = v => [...new Set(v)].sort((p, q) => p - q), hiT = rank(all.filter(i => tip[i] && !low(s.cur[i])).map(i => s.cur[i].layer)), loT = rank(all.filter(i => tip[i] && low(s.cur[i])).map(i => s.cur[i].layer)), L = s.cur.map(f => f.layer), base = Math.floor(g), n = hiT.length + loT.length, top = Math.max(...L), bot = Math.min(...L);
   const next = (f, t) => !t ? f.layer + (inside && f.layer > g ? n : 0) : low(f) ? (inside ? base : bot - 1 - loT.length) + loT.length - loT.indexOf(f.layer) : (inside ? base + loT.length : top) + hiT.length - hiT.indexOf(f.layer);
   // local axes: y along the spine into the point, x towards the halves, z to the viewer
-  const X = [u[1] * way, -u[0] * way], R = new Matrix4().makeBasis(V(X[0], X[1]), V(u[0], u[1]), V(0, 0, 1)), z0 = g * EPS + s.zero(), home = new Matrix4().makeTranslation(P.x, P.y, z0).multiply(R), away = home.clone().invert(), cx = c[0] * X[0] + c[1] * X[1], cy = c[0] * u[0] + c[1] * u[1];
+  const X = [u[1] * way, -u[0] * way], R = new Matrix4().makeBasis(V(X[0], X[1]), V(u[0], u[1]), V(0, 0, 1)), z0 = g * EPS + s.zero(), home = new Matrix4().makeTranslation(P.x, P.y, z0).multiply(R), away = home.clone().invert(), cx = c[0] * X[0] + c[1] * X[1], cy = straight ? 0 : c[0] * u[0] + c[1] * u[1];
   s.cur.forEach((f, i) => {
     const t = tip[i], to = next(f, t), dz = (to - f.layer) * EPS, book = t || (free && (up.has(i) || down.has(i))), h = (t ? !low(f) : up.has(i)) ? -1 : 1; if (!book && !dz) return;
     const fn = k => {
       const lift = new Matrix4().makeTranslation(0, 0, dz * k); if (!book) return lift;
-      const turned = k >= .5, open = Math.PI / 2 * (turned ? 2 - 2 * k : 2 * k), M = home.clone();
-      if (turned && t) { const p = cx * Math.cos(open), l = Math.hypot(p, cy), nx = -cy / l, ny = p / l; M.multiply(new Matrix4().set(1 - 2 * nx * nx, -2 * nx * ny, 0, 0, -2 * nx * ny, 1 - 2 * ny * ny, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)); }
+      // Straight across, the open point swings over as one piece while the book lies open, between .35 and .65.
+      const pause = straight ? .15 : 0, turned = k >= .5, open = Math.PI / 2 * Math.min(1, (turned ? 1 - k : k) / (.5 - pause)), M = home.clone(), swing = straight && t ? Math.min(1, Math.max(0, (k - .35) / .3)) : 0;
+      if (swing > 0 && swing < 1) return lift.multiply(M.multiply(new Matrix4().makeRotationZ((inside ? -1 : 1) * Math.PI * swing)).multiply(new Matrix4().makeRotationY(h * open)).multiply(away));
+      if (turned && t && (!straight || swing >= 1)) { const p = cx * Math.cos(open), l = Math.hypot(p, cy), nx = straight ? 0 : -cy / l, ny = straight ? 1 : p / l; M.multiply(new Matrix4().set(1 - 2 * nx * nx, -2 * nx * ny, 0, 0, -2 * nx * ny, 1 - 2 * ny * ny, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)); }
       M.multiply(new Matrix4().makeRotationY(h * open));
-      if (turned && t) M.multiply(new Matrix4().makeScale(1, 1, 1 - open * 4 / Math.PI));       // the layers change places while it closes
+      if (turned && t && (!straight || swing >= 1)) M.multiply(new Matrix4().makeScale(1, 1, 1 - open * 4 / Math.PI));       // the layers change places while it closes
       return lift.multiply(M.multiply(away));
     };
     f.ops.push({ fn, t0: 0, t1: 1 }); f.M = fn(1).multiply(f.M); f.layer = to; if (t) f.up = !f.up;

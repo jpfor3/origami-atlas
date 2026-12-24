@@ -14,12 +14,16 @@ const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></
 const BACK = svg('M15 4 7 12l8 8'), CLOSE = svg('M5 5l14 14M19 5 5 19'), PLAY = svg('M7 4v16l13-8z'), PAUSE = svg('M8 5v14M16 5v14');
 const lineSvg = k => `<svg viewBox="0 0 90 12" aria-hidden="true">${({ valley: ['v'], mountain: ['m'], pleat: ['v', 'm'] }[k] || ['v']).map((t, i, a) => `<path d="M0 ${a.length > 1 ? 3 + i * 6 : 6}H90" fill="none" stroke-width="2" stroke="var(--${t === 'v' ? 'valley' : 'mountain'})" stroke-dasharray="${t === 'v' ? '9 5' : '13 4 3 4'}"/>`).join('')}</svg>`;
 
-// Which models this person has folded. Kept in this browser only.
-const KEY = 'crease-folded';
-const folded = new Set((() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } })());
-const keep = id => { folded.add(id); try { localStorage.setItem(KEY, JSON.stringify([...folded])); } catch {} };
+// The models this person likes. Kept in this browser only.
+const KEY = 'crease-favourites';
+const liked = new Set((() => { try { const l = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(l) ? l : []; } catch { return []; } })());
+const like = id => { if (!liked.delete(id)) liked.add(id); try { localStorage.setItem(KEY, JSON.stringify([...liked])); } catch {} return liked.has(id); };
+// How many models stand side by side in the library: 2, 3 or 4
+const COLS = 'crease-columns';
+let cols = (() => { try { const n = +localStorage.getItem(COLS); return [2, 3, 4].includes(n) ? n : 2; } catch { return 2; } })();
+const colsIcon = n => { const w = (18 - (n - 1) * 2) / n; let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) d += `<rect x="${(3 + x * (w + 2)).toFixed(2)}" y="${(3 + y * (w + 2)).toFixed(2)}" width="${w.toFixed(2)}" height="${w.toFixed(2)}" rx="${(w / 5).toFixed(2)}"/>`; return `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; };
 const fill = r => r.style.setProperty('--p', (r.value / r.max) * 100 + '%');
-const stamp = () => `<i class="stamp" role="img" aria-label="Folded"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg></i>`;
+const HEART = svg('M12 20S4 14.6 4 9.1A4.4 4.4 0 0 1 12 6.6a4.4 4.4 0 0 1 8 2.5C20 14.6 12 20 12 20z');
 const helper = text => `<p class="tip">${text}</p>`;
 // Camera positions, counted from the front of the model
 const SIDES = [['Front', 0, 6], ['Side', 90, 6], ['Back', 180, 6], ['Top', 0, 86], ['Below', 0, -86]];
@@ -105,25 +109,28 @@ class App {
   }
 
   library() {
-    const v = el(`<section class="view lib"><div class="top"><div class="row"><h2>Crease</h2><button class="link">Fold guide</button></div><div class="themes" role="group" aria-label="Theme">${Object.entries(THEMES).map(([k, t]) => `<button data-k="${k}" aria-pressed="${k === theme}" title="${t.about}"><i style="background:linear-gradient(135deg,${t.swatch[0]} 50%,${t.swatch[1]} 50%)"></i>${t.name}</button>`).join('')}</div>${helper(folded.size ? `You have folded ${every().filter(m => folded.has(m.id)).length} of ${every().length}. What comes next?` : 'New here? Start with the cat. It takes four steps.')}
-      <input type="search" aria-label="Search models" placeholder="Search models"><div class="chips">${['All', 'Easy', 'Medium', 'Hard'].map(l => `<button>${l}</button>`).join('')}</div></div><div class="mosaic"></div></section>`);
+    const v = el(`<section class="view lib"><div class="top"><div class="row"><h2>Crease</h2><div class="themes" role="group" aria-label="Theme">${Object.entries(THEMES).map(([k, t]) => `<button data-k="${k}" aria-pressed="${k === theme}" aria-label="${t.name}" title="${t.name}: ${t.about}"><i style="background:linear-gradient(135deg,${t.swatch[0]} 50%,${t.swatch[1]} 50%)"></i><span>${t.name}</span></button>`).join('')}</div></div><div class="doors"><button class="new">${svg('M12 5v14M5 12h14')}Make your own</button><button class="link">Fold guide</button></div>
+      <div class="find"><input type="search" aria-label="Search models" placeholder="Search models"><div class="cols" role="group" aria-label="Models side by side">${[2, 3, 4].map(n => `<button data-n="${n}" aria-label="${n} columns" title="${n} columns">${colsIcon(n)}</button>`).join('')}</div></div><div class="chips">${['All', 'Favourites', 'Easy', 'Medium', 'Hard', 'Expert'].map(l => `<button>${l}</button>`).join('')}</div></div><div class="mosaic"></div></section>`);
     const grid = v.querySelector('.mosaic'), input = v.querySelector('input');
     const list = () => {
+      grid.dataset.cols = cols; v.querySelectorAll('.cols button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.n === cols));
       v.querySelectorAll('.chips button').forEach(b => b.setAttribute('aria-pressed', b.textContent === this.filter));
-      const q = this.query.trim().toLowerCase(), hits = [...own.values(), ...MODELS].filter(m => (this.filter === 'All' || m.level === this.filter) && (plain(m.name) + m.jp).toLowerCase().includes(q));
+      const q = this.query.trim().toLowerCase(), hits = [...own.values(), ...MODELS].filter(m => (this.filter === 'All' || (this.filter === 'Favourites' ? liked.has(m.id) : m.level === this.filter)) && (plain(m.name) + m.jp).toLowerCase().includes(q));
       grid.replaceChildren(...hits.map((m, i) => {
-        const wide = i === 0 || (i === hits.length - 1 && i % 2 === 1);
-        const b = el(`<button class="sheet" style="--bg:${m.bg};--on:${m.ink}"><img alt="" src="${wide ? thumb(m, 390, 225, { fit: 1.1, lift: .02 }) : thumb(m, 195, 195, { fit: .98, lift: .1 })}"><span><b>${m.name}</b>${facts(m)}</span>${folded.has(m.id) ? stamp(m) : ''}</button>`);
+        const wide = cols === 2 && (i === 0 || (i === hits.length - 1 && i % 2 === 1));
+        const b = el(`<button class="sheet${wide ? ' wide' : ''}" style="--bg:${m.bg};--on:${m.ink}"><img alt="" src="${wide ? thumb(m, 390, 225, { fit: 1.1, lift: .02 }) : thumb(m, 195, 195, { fit: .98, lift: .1 })}"><span><b>${m.name}</b><small>${facts(m)}</small></span></button>`);
         b.onclick = () => this.go('model', m.id); return b;
       }));
-      grid.append(Object.assign(el('<button class="new"><b>Make your own</b>Fold it here, or add one from a friend</button>'), { onclick: () => this.go('create') }));
-      if (!hits.length) grid.prepend(el('<p class="none">No model fits. Try another word or choose All.</p>'));
+      if (!hits.length) grid.prepend(el(`<p class="none">${this.filter === 'Favourites' && !q ? 'No favourites yet. Open a model and tap the heart to save it here.' : 'No model fits. Try another word or choose All.'}</p>`));
     };
     v.querySelectorAll('.chips button').forEach(b => b.onclick = () => { this.filter = b.textContent; list(); });
     input.value = this.query; input.oninput = () => { this.query = input.value; list(); };
+    v.querySelectorAll('.cols button').forEach(b => b.onclick = () => { cols = +b.dataset.n; try { localStorage.setItem(COLS, cols); } catch {} for (const a of apps) if (a.root.querySelector('.lib')) a.relist(); });
+    v.querySelector('.new').onclick = () => this.go('create');
     v.querySelector('.link').onclick = () => this.go('guide', 'valley');
     v.querySelectorAll('.themes button').forEach(b => b.onclick = () => dress(b.dataset.k));
     this.relist = list; this.mount(v); list();
+    const chips = v.querySelector('.chips'), on = chips.querySelector('[aria-pressed=true]'); if (on.offsetLeft + on.offsetWidth > chips.clientWidth) chips.scrollLeft = on.offsetLeft - 20;
   }
 
   model(id, flat = false) {
@@ -133,10 +140,12 @@ class App {
       <div class="bar"><button class="icon" aria-label="Back">${BACK}</button><button class="link end look">Eyes</button>${m.own ? '<button class="link edit">Edit</button><button class="link share">Share</button><button class="link del">Delete</button>' : ''}</div>
       <div class="name"><h2>${m.name}</h2><p>${m.level}${m.min ? `, ${m.min} min` : ''}<br>${m.sheet} paper</p></div><div class="jp" lang="ja">${m.jp}</div><div class="art"></div>
       <div class="foot"><div class="sides" role="group" aria-label="View from"><div class="hint">Drag to turn, pinch to zoom</div>${SIDES.map(x => `<button>${x[0]}</button>`).join('')}</div>
-      ${n ? `<div class="tabs"><button>3D model</button><button>Crease pattern</button></div><label class="slide">Flat<input type="range" min="0" max="${n}" step="any" value="${n}">Folded</label><button class="go">Start folding, ${n} step${n > 1 ? 's' : ''}</button>` : ''}</div></section>`);
+      ${n ? `<div class="tabs"><button>3D model</button><button>Crease pattern</button></div><label class="slide">Flat<input type="range" min="0" max="${n}" step="any" value="${n}">Folded</label><div class="begin"><button class="heart" aria-label="Favourite">${HEART}</button><button class="go">Start folding, ${n} step${n > 1 ? 's' : ''}</button></div>` : ''}</div></section>`);
     const art = v.querySelector('.art'), sides = [...v.querySelectorAll('.sides button')], hint = v.querySelector('.hint'); let p = n;
     const mark = b => sides.forEach(x => x.setAttribute('aria-pressed', x === b));
     v.querySelector('.bar .icon').onclick = () => this.back();
+    const heart = v.querySelector('.heart'), beat = on => { heart.setAttribute('aria-pressed', on); heart.title = on ? 'Remove from favourites' : 'Save to favourites'; };
+    if (heart) { beat(liked.has(id)); heart.onclick = () => beat(like(id)); }
     v.querySelector('.look').onclick = () => this.go('eyes', id);
     if (m.own) { v.querySelector('.edit').onclick = () => this.editModel(m); v.querySelector('.share').onclick = e => this.share(m, e.currentTarget); v.querySelector('.del').onclick = e => this.removeModel(m, e.currentTarget); }
     this.use(m, `${m.name}, 3D model`); this.mount(v, art); this.stage.freeWheel = true;
@@ -192,9 +201,9 @@ class App {
   }
 
   done(id) {
-    const m = find(id); keep(id);
-    const v = el(`<section class="view done" style="--bg:${m.bg};--on:${m.ink}"><div class="bar"><button class="icon" aria-label="Back to all models">${CLOSE}</button></div>${stamp(m)}
-      <div class="art"></div><div class="say"><h2>${m.own ? `${m.name} is folded!` : `You folded a ${m.name.toLowerCase()}!`}</h2><p>Your collection: ${every().filter(x => folded.has(x.id)).length} of ${every().length}</p></div>
+    const m = find(id);
+    const v = el(`<section class="view done" style="--bg:${m.bg};--on:${m.ink}"><div class="bar"><button class="icon" aria-label="Back to all models">${CLOSE}</button></div>
+      <div class="art"></div><div class="say"><h2>${m.own ? `${m.name} is folded!` : `You folded a ${m.name.toLowerCase()}!`}</h2></div>
       <div class="foot" style="padding-top:22px"><button class="go">Choose the next model</button><button class="again">Fold it again</button></div></section>`);
     this.use(m, `${m.name}, finished 3D model`); this.mount(v, v.querySelector('.art')); this.stage.freeWheel = true;
     this.paint = () => this.stage.draw(99, { fit: 1 });

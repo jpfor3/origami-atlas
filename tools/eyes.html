@@ -1,0 +1,9 @@
+<!doctype html><meta charset=utf-8><style>body{margin:0;background:#222;color:#ddd;font:13px sans-serif;display:flex;flex-wrap:wrap}div{width:290px}</style><script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.min.js"}}</script><script type=module>
+import '../themes.js'; import { MODELS } from '../folds.js'; import { Stage } from '../stage.js';
+const s = new Stage(document.createElement('canvas'), 290, 250, 1);
+for (const m of MODELS) { m.eyes = undefined; s.model(m); s.draw(99);
+  const c = []; for (let y = 10; y < 240; y += 6) for (let x = 10; x < 280; x += 6) { const h = s.pick(x, y); if (h) c.push([x, y, h]); }
+  const own = s.s.dots || s.s.face, mid = c[Math.floor(c.length * .3)]; const h = mid[2], t = s.twin(h);
+  m.eyes = [h, ...(t ? [t] : [])].map(e => ({ p: e.p, side: e.side, r: .05, kind: 'round' }));
+  for (const yaw of [0, 180]) { s.yaw = yaw; s.draw(99); const i = new Image(290, 250); i.src = s.r.domElement.toDataURL(); const d = document.createElement('div'); d.append(i, m.name + ' ' + yaw + ' ' + (t ? 'pair' : 'single')); document.body.append(d); } s.yaw = 0; }
+</script>

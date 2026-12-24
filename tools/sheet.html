@@ -1,0 +1,8 @@
+<!doctype html><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+<body style="margin:0;background:#8aa;font:12px sans-serif"><script type="module">
+import {MODELS,FOLDS} from '/folds.js';import {Stage} from '/stage.js';
+const st=new Stage(document.createElement('canvas'),200,200,1);
+for(const m of [...MODELS,...FOLDS]){const d=document.createElement('div');d.style='display:flex;background:'+(m.bg||'#9ab');st.model(m);const n=st.s.steps.length;
+ const ps=n?[0,...Array.from({length:n},(_,i)=>[i+.3,i+.999]).flat()]:[0];if(n)ps.push(n);
+ for(const p of ps){st.draw(p,{marks:true});const i=new Image(130,130);i.src=st.r.domElement.toDataURL();d.append(i)}document.body.append(d)}
+document.title='done'</script>

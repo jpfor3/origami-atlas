@@ -1,0 +1,9 @@
+<!doctype html><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+<body style="margin:0;background:#222;color:#fff;font:14px sans-serif"><script type="module">
+import {CREATURES} from '/creatures.js';import {MODELS} from '/folds.js';import {Stage} from '/stage.js';
+const st=new Stage(document.createElement('canvas'),300,280,1.2);
+for(const m of [...MODELS.filter(m=>['crane'].includes(m.id))]){const d=document.createElement('div');d.style='display:flex;flex-wrap:wrap';st.model(m);const n=st.s.steps.length;
+ const put=()=>{const i=new Image(300,280);i.src=st.r.domElement.toDataURL();d.append(i)};
+ for(let k=0;k<n;k++){st.yaw=st.pitch=0;st.draw(k+(k===8||k===9?.35:.5),{marks:true});put();if(k<n-1&&d.childElementCount<4){}}
+ for(const [y,p] of [[0,0],[-1,8],[50,20],[90,8],[180,8],[0,88]]){st.yaw=st.pitch=0;st.draw(99,{});if(y||p){st.yaw=-y-st.view.yaw;st.pitch=p-st.view.pitch}st.draw(99,{});put()}
+ document.body.append(d)}</script>

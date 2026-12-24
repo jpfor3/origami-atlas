@@ -1,0 +1,25 @@
+// Ready-made folds in a real browser, on a private server with its own data.   node tools/test-mods.mjs <folder> <base url>
+import { launch } from './shot.mjs';
+const [, , out, url] = process.argv, b = await launch(), errs = []; let bad = 0; setTimeout(() => { console.log('TIMEOUT'); process.exit(1); }, 80000).unref();
+const ok = (n, y, m = '') => { if (!y) bad++; console.log(y ? 'ok  ' : 'FAIL', n, m); };
+const page = async (h = 780) => { const g = await (await b.newContext({ viewport: { width: 390, height: h }, hasTouch: true, isMobile: true })).newPage(); g.setDefaultTimeout(20000); g.on('pageerror', e => errs.push(e.stack)); g.on('console', m => m.type() === 'error' && errs.push(m.text())); await g.goto(url); await g.tap('.new'); return g; };
+const start = async (g, n) => { await g.tap(`.papers button >> nth=${n}`); await g.tap('.paper .go'); }, data = g => g.evaluate(() => __apps[0].work.data.steps), shot = (g, n) => g.screenshot({ path: `${out}/m-${n}.png` });
+const choose = async (g, id) => { await g.tap('.ready'); await g.tap(`.mods [data-id=${id}]`); await g.waitForSelector('.nav .go'); }, keep = async g => { await g.tap('.nav .go'); await g.waitForSelector('.ready'); };
+await Promise.all([async () => {
+  const g = await page(); await start(g, 0); await shot(g, 'idle'); await g.tap('.ready'); await g.waitForTimeout(350); await shot(g, 'list');
+  ok('all fit a fresh square', await g.locator('.mods button:enabled').count() === 20, String(await g.locator('.mods button:enabled').count())); await g.tap('.kit .icon'); ok('list closes', !await g.locator('.kit').count());
+  await choose(g, 'square'); await g.waitForTimeout(2900); await shot(g, 'collapse'); await g.waitForTimeout(1500); await shot(g, 'base'); await keep(g); ok('base adds its steps', (await data(g)).length === 2, (await data(g)).map(s => s.title).join(' | '));
+  await g.tap('.ready'); await g.waitForTimeout(350); await shot(g, 'dim'); ok('bases dim on folded paper', await g.locator('[data-id=square]:disabled').count() === 1); await g.tap('.kit .icon');
+  await g.tap('.undo'); ok('undo', (await data(g)).length === 1); await choose(g, 'kite'); await g.tap('.other'); await g.tap('.crease1'); await g.waitForTimeout(100); ok('one tap makes it a crease', await g.getAttribute('.crease1', 'aria-pressed') === 'true'); await g.tap('.crease1'); await g.tap('.dir button >> nth=1'); await g.waitForTimeout(2200); await shot(g, 'kite');
+  await g.tap('.nav .prev'); ok('cancel adds nothing', (await data(g)).length === 1); await choose(g, 'doors'); await g.tap('.nav .go'); await g.waitForSelector('.ready'); ok('keep while it still plays', (await data(g)).length === 2);
+  await g.tap('.panel .go'); await g.fill('#name', 'Module test'); await g.tap('.panel .go'); await g.waitForSelector('.share'); await g.tap('.again'); await g.waitForSelector('.model .go'); await g.tap('.model .go'); await g.waitForTimeout(2600); ok('plays as instructions', /creases/i.test(await g.textContent('.step h2')));
+}, async () => {
+  const g = await page(700); await start(g, 1); await choose(g, 'grid8'); await g.waitForTimeout(700); await shot(g, 'grid'); await keep(g); await g.waitForTimeout(200); await shot(g, 'gridflat');
+  // pull a corner on the grid by hand
+  const [p, q] = await g.evaluate(() => { const s = __apps[0].stage, r = document.querySelector('.art').getBoundingClientRect(), f = (x, y) => { const p = s.toScreen(x, y); return [r.left + p[0], r.top + p[1]]; }; return [f(-.72, -.72), f(0, 0)]; });
+  const t0 = Date.now(); await g.mouse.move(...p); await g.mouse.down(); await g.mouse.move((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, { steps: 5 }); await g.mouse.move(...q, { steps: 5 }); await shot(g, 'gridpull'); await g.mouse.up(); await g.waitForSelector('.crease1'); ok('fold by hand on a grid', true, Date.now() - t0 + ' ms'); await keep(g); ok('both kept', (await data(g)).length === 2);
+  await g.reload(); await g.tap('.new'); await g.tap('.cont'); ok('draft after reload', (await data(g)).length === 2);
+}, async () => {
+  const g = await page(); await start(g, 2); ok('top corners are free to grab', await g.evaluate(() => [-1, 1].every(x => { const s = __apps[0].stage, r = document.querySelector('.art').getBoundingClientRect(), p = s.toScreen(x * .62, .877), e = document.elementFromPoint(r.left + p[0], r.top + p[1]); return e?.closest('.art') && r.top + p[1] > 62; }))); await shot(g, 'step'); await g.tap('.ready'); ok('A4: square-only folds are dim', await g.locator('.mods button:disabled').count() === 11, String(await g.locator('.mods button:disabled').count())); await g.tap('.mods [data-id=nose]'); await g.waitForTimeout(1900); await shot(g, 'nose'); await keep(g); await choose(g, 'half'); await g.tap('.other'); await g.waitForTimeout(1300); await shot(g, 'half'); await keep(g); ok('two folds', (await data(g)).length === 2);
+}].map(f => f().catch(e => { bad++; console.log('FAIL', e.message.slice(0, 300)); })));
+ok('no errors', !errs.length, errs.join('\n').slice(0, 500)); await b.close(); console.log(bad ? 'NOT GOOD' : 'all good');

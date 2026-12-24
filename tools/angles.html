@@ -1,0 +1,7 @@
+<!doctype html><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+<body style="margin:0"><script type="module">
+import {MODELS} from '/folds.js';import {Stage} from '/stage.js';
+const st=new Stage(document.createElement('canvas'),300,240,1);
+for(const m of MODELS){const d=document.createElement('div');d.style='display:flex;background:'+m.bg;st.model(m);
+ for(const [y,p] of [[0,0],[-1,8],[45,20],[90,8],[135,8],[180,8],[225,20],[0,88],[0,-80]]){st.yaw=st.pitch=0;st.draw(99,{});if(y!==0||p!==0){st.yaw=(m.make().front||0)-y-st.view.yaw;st.pitch=p-st.view.pitch}
+ st.draw(99,{});const i=new Image(250,200);i.src=st.r.domElement.toDataURL();d.append(i)}document.body.append(d)}</script>

@@ -1,0 +1,5 @@
+<!doctype html><meta charset=utf-8><style>body{margin:0;background:#222;color:#ddd;font:13px sans-serif;display:flex;flex-wrap:wrap;width:1500px}</style><script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.min.js"}}</script><script type=module>
+import { setTheme } from '../themes.js'; import { MODELS } from '../folds.js'; import { Stage } from '../stage.js'; import { eyesFor } from '../store.js'; import { CLASSICS } from '../classics.js';
+const s = new Stage(document.createElement('canvas'), 300, 270, 1);
+for (const t of ['play', 'soft', 'night']) { setTheme(t, false); for (const c of CLASSICS) { eyesFor(c); s.model(c); s.yaw = s.pitch = 0; s.draw(99); const i = new Image(300, 270); i.title = c.id; i.style.background = c.bg; i.src = s.r.domElement.toDataURL(); document.body.append(i); } }
+</script>

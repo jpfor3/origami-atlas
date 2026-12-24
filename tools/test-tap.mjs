@@ -1,0 +1,21 @@
+// One real touch on "Only crease" must count, show at once and move nothing under the finger.   node tools/test-tap.mjs <folder> <base url>
+import { launch } from './shot.mjs';
+const b = await launch(), S = process.argv[2]; setTimeout(() => process.exit(1), 60000).unref();
+const g = await (await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
+await g.goto(process.argv[3]); await g.click('.new'); await g.click('.papers button >> nth=0'); await g.click('.paper .go'); await g.waitForTimeout(300);
+const r = await g.evaluate(() => { const s = __apps[0].stage, c = s.c?.getBoundingClientRect?.() || document.querySelector('.make .art').getBoundingClientRect(); const f = p => { const [x, y] = s.toScreen(...p); return [c.left + x * c.width / s.w, c.top + y * c.height / s.h]; }; return [f([0, -1]), f([0, 1])]; }).catch(e => (console.log(e.message), null));
+const c = await g.context().newCDPSession(g), T = (type, p) => c.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] });
+const [p, q] = r; await T('touchStart', p); for (let i = 1; i <= 8; i++) await T('touchMove', [p[0] + (q[0] - p[0]) * i / 8, p[1] + (q[1] - p[1]) * i / 8]); await T('touchEnd');
+await g.waitForSelector('.crease1'); await g.waitForTimeout(1300);
+let bad = 0; const ok = (n, y, m = '') => { if (!y) bad++; console.log(y ? 'ok  ' : 'FAIL', n, m); };
+const st = () => g.evaluate(() => ({ on: document.querySelector('.crease1').getAttribute('aria-pressed'), at: [...document.querySelectorAll('.make .panel button, .make .slide')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round).join(); }).join(' '), lit: document.querySelector('.crease1').getAnimations().length }));
+const tapAt = async (x, wait) => { const bb = await g.locator('.crease1').boundingBox(), m = [bb.x + bb.width * x, bb.y + bb.height / 2]; await T('touchStart', m); await g.waitForTimeout(80); const down = await g.locator('.crease1.down').count(); await T('touchEnd'); await g.waitForTimeout(60); return { down, m }; };
+const a = await st(); await g.screenshot({ path: S + '/k-0.png' });
+const { down, m } = await tapAt(.1), z = await st(); await g.screenshot({ path: S + '/k-1.png' });
+ok('dims under the finger', down === 1); ok('one tap switches it on', z.on === 'true'); ok('lights up after the tap', z.lit > 0);
+await g.waitForTimeout(250); await g.screenshot({ path: S + '/k-2.png' }); await g.waitForTimeout(900); await g.screenshot({ path: S + '/k-3.png' });
+const y = await st(); ok('nothing moved', y.at === a.at, a.at === y.at ? '' : a.at + ' -> ' + y.at); ok('same button under the finger', await g.evaluate(m => document.elementFromPoint(...m).classList.contains('crease1'), m));
+ok('no pointless both sides', await g.locator('.both:enabled').count() === 0);
+await tapAt(.9); await g.waitForTimeout(1200); ok('second tap switches it off', (await st()).on === 'false'); await tapAt(.5); await g.click('.nav .go'); await g.waitForTimeout(200);
+ok('crease kept', await g.evaluate(() => __apps[0].work.data.steps[0].op.back === true)); await g.screenshot({ path: S + '/k-4.png' });
+await b.close(); console.log(bad ? 'NOT GOOD' : 'all good');

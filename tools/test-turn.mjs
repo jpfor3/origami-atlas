@@ -1,0 +1,24 @@
+// Folds the flapping bird by hand in a real browser, with reverse folds.   node tools/test-turn.mjs <folder> <base url>
+import { launch } from './shot.mjs';
+const [, , out, url] = process.argv, b = await launch(), errs = []; let bad = 0; setTimeout(() => { console.log('TIMEOUT'); process.exit(1); }, 70000).unref();
+const ok = (n, y, m = '') => { if (!y) bad++; console.log(y ? 'ok  ' : 'FAIL', n, m); };
+const g = await (await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage(); g.setDefaultTimeout(8000); g.on('pageerror', e => errs.push(e.stack)); g.on('console', m => m.type() === 'error' && errs.push(m.text()));
+const shot = n => g.screenshot({ path: `${out}/r-${n}.png` }), data = () => g.evaluate(() => __apps[0].work.data), keep = async () => { await g.tap('.nav .go'); await g.waitForSelector('.ready'); };
+const pos = (x, y) => g.evaluate(([x, y]) => { const s = __apps[0].stage, r = document.querySelector('.art').getBoundingClientRect(), p = s.toScreen(x, y); return [r.left + p[0], r.top + p[1]]; }, [x, y]);
+const pull = async (a, t) => { const p = await pos(...a), q = await pos(...t); await g.mouse.move(...p); await g.mouse.down(); await g.mouse.move((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, { steps: 4 }); await g.mouse.move(...q, { steps: 4 }); await g.mouse.up(); await g.waitForSelector('.nav .prev'); await g.waitForTimeout(1200); };
+const inside = async (n, right) => { const has = await g.locator('.rev').count(); ok(n + ': reverse fold offered', has === 1); if (!has) return; await g.tap('.rev'); await g.waitForTimeout(450);
+  for (let i = 0; i < 6 && !await g.evaluate(r => { const L = __apps[0].stage.s.steps.at(-1).marks.at(-1); return document.querySelector('.rev').textContent === 'Inside' && document.querySelector('.rev').getAttribute('aria-pressed') === 'true' && (r ? L.b.x > .05 || L.a.x > .05 : L.a.x < -.05 || L.b.x < -.05); }, right); i++) { if (!await g.locator('.part').count()) break; await g.tap('.part'); await g.waitForTimeout(150); }
+  await shot(n + '-half'); await g.waitForTimeout(1200); await shot(n); console.log('    ', await g.textContent('.rev'), await g.locator('.part').count() ? await g.textContent('.part') : 'one part', '|', await g.textContent('.panel .tip')); await keep(); };
+try {
+  await g.goto(url); await g.tap('.new'); await g.tap('.papers button >> nth=1'); await g.tap('.paper .go'); await g.tap('.ready'); await g.waitForTimeout(400); await shot('list'); await g.tap('.mods [data-id=bird]'); await g.waitForSelector('.nav .go'); ok('a base has no direction to choose', !await g.locator('.dir:visible').count()); await keep(); const n0 = (await data()).steps.length;
+  await pull([0, -1], [.45, .236]); await shot('plain'); await inside('neck', true); await pull([0, -1], [-.45, .236]); await inside('tail', false); await pull([.45, .236], [.516, -.007]); await inside('head', true);
+  ok('three reverse folds kept', (await data()).steps.slice(n0).map(s => s.op.k).join() === 'reverse,reverse,reverse');
+  // The wing is the part of two layers. In the preview the pieces that move are counted.
+  const wing = async back => { await pull([0, .414], [0, -.5]); if (back) { await g.tap('.dir button >> nth=1'); await g.waitForTimeout(900); }
+    for (let i = 0; i < 9; i++) { const n = await g.evaluate(() => { const s = __apps[0].stage.s, st = s.steps.length - 1, A = s.at(st, 0), B = s.at(st, 1); return B.filter((f, i) => f.pts.some((p, k) => p.distanceTo(A[i].pts[k]) > .1)).map(f => Math.max(...A[B.indexOf(f)].pts.map(p => p.y)) > .4 && Math.min(...A[B.indexOf(f)].pts.map(p => p.y)) > -.06); }); if (n.length === 4 && n.every(x => x)) break; if (i > 7 || !await g.locator('.part').count()) { ok('wing found', false, n.length); break; } await g.tap('.part'); await g.waitForTimeout(900); }
+    await g.evaluate(() => { const r = document.querySelector('.slide input'); r.value = 70; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); }); await g.waitForTimeout(300); await shot(back ? 'wing2' : 'wing'); await keep(); };
+  await wing(false); await wing(true); ok('both wings', (await data()).steps.length === n0 + 5);
+  await g.tap('.panel .go'); await g.fill('#name', 'Bird by hand'); await shot('finish'); await g.tap('.panel .go'); await g.waitForSelector('.share'); await g.waitForTimeout(400); await shot('saved');
+  await g.goto(url); await g.waitForSelector('.sheet'); ok('in the library after a new start', /Bird by hand/.test(await g.textContent('.mosaic'))); await g.tap('.sheet >> nth=0'); await g.waitForTimeout(600); await shot('model');
+} catch (e) { bad++; console.log('FAIL', e.message.slice(0, 400)); await shot('fail'); }
+ok('no errors', !errs.length, errs.join('\n').slice(0, 500)); await b.close(); console.log(bad ? 'NOT GOOD' : 'all good');
